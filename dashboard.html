@@ -49,7 +49,7 @@ h1 { font-size: 22px; margin: 0; font-weight: 650; }
 .vars { display: flex; gap: 14px; flex-wrap: wrap; margin: 8px 0; font-variant-numeric: tabular-nums; }
 .var { display: flex; flex-direction: column; font-size: 13px; }
 .var span:first-child { color: var(--text-secondary); font-size: 12px; }
-.up { color: var(--good); } .down { color: var(--critical); } .flat { color: var(--text-secondary); }
+.bon { color: var(--good); } .mauvais { color: var(--critical); } .flat { color: var(--text-secondary); }
 .meta { color: var(--text-secondary); font-size: 12px; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; margin-bottom: 14px; }
 h2 { font-size: 15px; margin: 0 0 2px; font-weight: 600; }
@@ -87,14 +87,17 @@ th { color: var(--text-secondary); font-weight: 500; position: sticky; top: 0; b
       <div class="seg" id="metric" role="group" aria-label="Mesure">
         <button data-m="prix_min">Prix le plus bas</button><button data-m="moyenne_top5">Moyenne 5 moins chers</button>
       </div>
+      <div class="seg" id="vue" role="group" aria-label="Affichage">
+        <button data-v="prix">Prix en €</button><button data-v="unites">Unités pour 1 €</button>
+      </div>
       <div class="seg" role="group" aria-label="Thème"><button id="theme">◐</button></div>
     </div>
   </header>
 
   <div id="app"></div>
 
-  <p class="note">Prix unitaire en euros, relevé toutes les heures par <code>collect.py</code> (serveur Conquerors of Wraeclast Standard).
-  « Prix le plus bas » = l'offre la moins chère ; « Moyenne 5 moins chers » lisse les offres isolées. Les variations comparent au relevé le plus proche de l'heure visée.</p>
+  <p class="note">Prix unitaire en euros, relevé toutes les 5 minutes par <code>collect.py</code> (serveur Conquerors of Wraeclast Standard).
+  « Prix le plus bas » = l'offre la moins chère ; « Moyenne 5 moins chers » lisse les offres isolées. Les variations comparent au relevé le plus proche de l'heure visée. Couleurs pensées pour un acheteur : <span class="bon">vert = plus avantageux</span> (prix en baisse), <span class="mauvais">rouge = moins avantageux</span> (prix en hausse) ; la flèche indique le sens de la valeur affichée.</p>
 </div>
 </div>
 
@@ -106,7 +109,12 @@ const SERIES = [
   { nom: "Chaos Orb", css: "--series-3" },
 ];
 const store = (() => { try { localStorage.setItem("_t", 1); return localStorage; } catch { return {}; } })();
-const state = { h: +(store.poeH ?? 168), m: store.poeM ?? "prix_min" };
+const state = { h: +(store.poeH ?? 168), m: store.poeM ?? "prix_min", vue: store.poeVue ?? "prix" };
+// Valeur affichée : le prix unitaire, ou le nombre d'unités qu'on obtient pour 1 €
+const V = (r, k = state.m) => state.vue === "unites" ? 1 / r[k] : r[k];
+const fmtV = (v, unite = true) => state.vue === "unites"
+  ? v.toLocaleString("fr-FR", { maximumSignificantDigits: 4 }) + (unite ? " / €" : "")
+  : nf(v) + (unite ? " €" : "");
 const $ = (s, el = document) => el.querySelector(s);
 const cssVar = n => getComputedStyle($(".viz-root")).getPropertyValue(n).trim();
 const nf = v => v.toLocaleString("fr-FR", { maximumSignificantDigits: 4, minimumSignificantDigits: 3 });
@@ -137,10 +145,13 @@ function valueAt(rows, hoursAgo) {   // relevé le plus proche de (dernier - hou
 function varHtml(label, rows, h) {
   const ref = rows.length > 1 ? valueAt(rows, h) : null;
   if (!ref) return `<div class="var"><span>${label}</span><span class="flat">–</span></div>`;
-  const a = ref[state.m], b = rows[rows.length - 1][state.m], v = (b - a) / a * 100;
-  const cls = Math.abs(v) < 0.05 ? "flat" : v > 0 ? "up" : "down";
+  const a = V(ref), b = V(rows[rows.length - 1]), v = (b - a) / a * 100;
+  // Pour un acheteur : prix qui baisse = bon (vert), prix qui monte = mauvais (rouge).
+  const bon = state.vue === "unites" ? v > 0 : v < 0;
+  const cls = Math.abs(v) < 0.05 ? "flat" : bon ? "bon" : "mauvais";
   const ico = cls === "flat" ? "■" : v > 0 ? "▲" : "▼";
-  const mot = cls === "flat" ? "stable" : v > 0 ? "hausse" : "baisse";
+  const quoi = state.vue === "unites" ? "unités pour 1 €" : "prix";
+  const mot = cls === "flat" ? "stable" : `${quoi} en ${v > 0 ? "hausse" : "baisse"} : ${bon ? "plus avantageux" : "moins avantageux"} pour acheter`;
   return `<div class="var"><span>${label}</span><span class="${cls}" title="${mot}">${ico} ${pct(v)}</span></div>`;
 }
 
@@ -227,6 +238,8 @@ function timeTicks(a, b, n) {
 function render() {
   document.querySelectorAll("#range button").forEach(b => b.setAttribute("aria-pressed", +b.dataset.h === state.h));
   document.querySelectorAll("#metric button").forEach(b => b.setAttribute("aria-pressed", b.dataset.m === state.m));
+  document.querySelectorAll("#vue button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === state.vue));
+  const U = state.vue === "unites";
   const app = $("#app");
   if (!DATA.length) { app.innerHTML = `<div class="card empty">Aucune donnée : lancez <code>python collect.py</code>.</div>`; return; }
   $("#maj").textContent = `Dernier relevé : ${fmtD(DATA.reduce((a, b) => b.t > a.t ? b : a).t)} · ${DATA.length / SERIES.length | 0} relevés par monnaie`;
@@ -236,32 +249,38 @@ function render() {
   for (const s of SERIES) {
     const all = bySeries[s.nom]; if (!all.length) continue;
     const rows = filtered(all), last = all[all.length - 1];
-    const vals = rows.map(r => r[state.m]);
+    const vals = rows.map(r => V(r));
     tiles += `<div class="card">
       <div class="tile-head"><span class="swatch" style="background:var(${s.css})"></span>${s.nom}</div>
-      <div class="hero">${nf(last[state.m])} € <small>/ unité · ${mLabel}</small></div>
-      <div class="meta">soit ${nf(last[state.m] * 100)} € les 100 · ${(1 / last[state.m]).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} unités pour 1 €</div>
+      <div class="hero">${U
+        ? `${fmtV(V(last), false)} <small>unités pour 1 € · ${mLabel}</small>`
+        : `${nf(last[state.m])} € <small>/ unité · ${mLabel}</small>`}</div>
+      <div class="meta">${U
+        ? `soit ${nf(last[state.m])} € l'unité · ${nf(last[state.m] * 100)} € les 100`
+        : `soit ${nf(last[state.m] * 100)} € les 100 · ${(1 / last[state.m]).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} unités pour 1 €`}</div>
       <div class="vars">${varHtml("1 h", all, 1)}${varHtml("24 h", all, 24)}${varHtml("7 j", all, 168)}${varHtml("30 j", all, 720)}</div>
-      <div class="meta">Sur la période : min ${nf(Math.min(...vals))} € · max ${nf(Math.max(...vals))} € · ${last.nb_vendeurs} vendeurs · moins cher : ${esc(last.vendeur_min)}</div>
+      <div class="meta">Sur la période : min ${fmtV(Math.min(...vals))} · max ${fmtV(Math.max(...vals))} · ${last.nb_vendeurs} vendeurs · moins cher : ${esc(last.vendeur_min)}</div>
     </div>`;
   }
 
   app.innerHTML = `<div class="tiles">${tiles}</div>
     <div class="card" style="margin-bottom:14px">
       <h2>Évolution comparée (base 100 au début de la période)</h2>
-      <div class="sub">Les trois monnaies ont des prix très différents : on les ramène à 100 pour comparer leurs hausses et baisses.</div>
+      <div class="sub">${U
+        ? "Nombre d'unités obtenues pour 1 €, ramené à 100 au début de la période. Au-dessus de 100 : vous en obtenez plus qu'au début (la monnaie est moins chère). En dessous : vous en obtenez moins."
+        : "Prix unitaire ramené à 100 au début de la période. Au-dessus de 100 : la monnaie coûte plus cher qu'au début (108 = +8 %). En dessous : elle coûte moins cher."}</div>
       <div class="legend">${SERIES.map(s => `<span><i style="background:var(${s.css})"></i>${s.nom}</span>`).join("")}</div>
       <div class="chart" id="c-index"></div>
     </div>
-    <div class="grid2">${SERIES.map((s, i) => `<div class="card"><h2>${s.nom}</h2>
+    <div class="grid2">${SERIES.map((s, i) => `<div class="card"><h2>${s.nom} <span class="sub">· ${U ? "unités pour 1 €" : "prix unitaire en €"}</span></h2>
       <div class="legend"><span><i style="background:var(${s.css})"></i>Prix le plus bas</span><span><i class="dash" style="border-color:var(${s.css})"></i>Moyenne 5 moins chers</span></div>
       <div class="chart" id="c-${i}"></div></div>`).join("")}</div>
     <div class="card"><h2>Tableau des relevés</h2><div class="tablebox" id="tbl"></div></div>`;
 
   lineChart($("#c-index"), {
     lines: SERIES.map(s => {
-      const r = filtered(bySeries[s.nom]); const b = r[0]?.[state.m];
-      return { nom: s.nom, css: s.css, pts: r.map(x => ({ t: x.t, v: x[state.m] / b * 100 })) };
+      const r = filtered(bySeries[s.nom]); const b = r.length ? V(r[0]) : 1;
+      return { nom: s.nom, css: s.css, pts: r.map(x => ({ t: x.t, v: V(x) / b * 100 })) };
     }),
     yFmt: (v, tip) => tip ? v.toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + ` (${pct(v - 100)})` : Math.round(v),
     endLabels: true, refLine: 100, height: 260,
@@ -270,10 +289,10 @@ function render() {
     const r = filtered(bySeries[s.nom]);
     lineChart($("#c-" + i), {
       lines: [
-        { nom: "Plus bas", css: s.css, pts: r.map(x => ({ t: x.t, v: x.prix_min })) },
-        { nom: "Moy. 5", css: s.css, dash: true, pts: r.map(x => ({ t: x.t, v: x.moyenne_top5 })) },
+        { nom: "Plus bas", css: s.css, pts: r.map(x => ({ t: x.t, v: V(x, "prix_min") })) },
+        { nom: "Moy. 5", css: s.css, dash: true, pts: r.map(x => ({ t: x.t, v: V(x, "moyenne_top5") })) },
       ],
-      yFmt: (v, tip) => nf(v) + (tip ? " €" : ""),
+      yFmt: (v, tip) => fmtV(v, tip),
     });
   });
 
@@ -283,6 +302,7 @@ function render() {
 }
 
 $("#range").addEventListener("click", e => { if (e.target.dataset.h) { state.h = +e.target.dataset.h; store.poeH = state.h; render(); } });
+$("#vue").addEventListener("click", e => { if (e.target.dataset.v) { state.vue = e.target.dataset.v; store.poeVue = state.vue; render(); } });
 $("#metric").addEventListener("click", e => { if (e.target.dataset.m) { state.m = e.target.dataset.m; store.poeM = state.m; render(); } });
 $("#theme").addEventListener("click", () => {
   const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
