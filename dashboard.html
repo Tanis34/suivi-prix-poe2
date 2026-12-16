@@ -68,6 +68,9 @@ th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--gri
 th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
 th { color: var(--text-secondary); font-weight: 500; position: sticky; top: 0; background: var(--surface-1); }
 .tablebox { max-height: 380px; overflow: auto; }
+table.budget td:nth-child(2), table.budget th:nth-child(2) { text-align: right; }
+table.budget td { font-size: 15px; }
+table.budget td b { font-weight: 650; }
 .empty { color: var(--text-secondary); padding: 40px; text-align: center; }
 .note { color: var(--text-secondary); font-size: 12px; margin-top: 16px; }
 </style>
@@ -263,7 +266,21 @@ function render() {
     </div>`;
   }
 
+  const BUDGETS = [5, 10, 15];
+  const nUnites = v => Math.floor(v + 1e-9).toLocaleString("fr-FR");
+  const budgetRows = SERIES.filter(s => bySeries[s.nom].length).map(s => {
+    const p = bySeries[s.nom][bySeries[s.nom].length - 1][state.m];
+    return `<tr><td><span class="swatch" style="background:var(${s.css});display:inline-block;margin-right:8px"></span>${s.nom}</td>${
+      BUDGETS.map(b => `<td><b>${nUnites(b / p)}</b></td>`).join("")}</tr>`;
+  }).join("");
+
   app.innerHTML = `<div class="tiles">${tiles}</div>
+    <div class="card" style="margin-bottom:14px">
+      <h2>Combien de monnaies pour mon budget ?</h2>
+      <div class="sub">Nombre d'unités entières obtenues au dernier relevé, au ${mLabel}. Les frais G2G éventuels ne sont pas comptés.</div>
+      <table class="budget"><thead><tr><th>Monnaie</th>${BUDGETS.map(b => `<th>Pour ${b} €</th>`).join("")}</tr></thead>
+        <tbody>${budgetRows}</tbody></table>
+    </div>
     <div class="card" style="margin-bottom:14px">
       <h2>Évolution comparée (base 100 au début de la période)</h2>
       <div class="sub">${U
