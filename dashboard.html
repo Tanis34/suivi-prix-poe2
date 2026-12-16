@@ -268,16 +268,23 @@ function render() {
 
   const BUDGETS = [5, 10, 15];
   const nUnites = v => Math.floor(v + 1e-9).toLocaleString("fr-FR");
+  // Achat réel calculé par collect.py (meilleur vendeur dont l'achat minimum tient dans le budget) ;
+  // à défaut (anciens relevés), simple division par le prix le plus bas.
   const budgetRows = SERIES.filter(s => bySeries[s.nom].length).map(s => {
-    const p = bySeries[s.nom][bySeries[s.nom].length - 1][state.m];
+    const last = bySeries[s.nom][bySeries[s.nom].length - 1];
     return `<tr><td><span class="swatch" style="background:var(${s.css});display:inline-block;margin-right:8px"></span>${s.nom}</td>${
-      BUDGETS.map(b => `<td><b>${nUnites(b / p)}</b></td>`).join("")}</tr>`;
+      BUDGETS.map(b => {
+        const n = last["unites_" + b];
+        if (n == null) return `<td><b>${nUnites(b / last.prix_min)}</b></td>`;
+        if (!n) return `<td class="meta">aucun vendeur</td>`;
+        return `<td><b>${n.toLocaleString("fr-FR")}</b><div class="meta">chez ${esc(last["vendeur_" + b])} · ${nf(b / n)} €/u</div></td>`;
+      }).join("")}</tr>`;
   }).join("");
 
   app.innerHTML = `<div class="tiles">${tiles}</div>
     <div class="card" style="margin-bottom:14px">
       <h2>Combien de monnaies pour mon budget ?</h2>
-      <div class="sub">Nombre d'unités entières obtenues au dernier relevé, au ${mLabel}. Les frais G2G éventuels ne sont pas comptés.</div>
+      <div class="sub">Le plus d'unités qu'on peut acheter chez un seul vendeur au dernier relevé, en respectant son achat minimum. Sur sa page, G2G propose d'abord un vendeur « recommandé », souvent plus cher : les moins chers sont dans « Autres vendeurs ». Les frais éventuels au paiement ne sont pas comptés.</div>
       <table class="budget"><thead><tr><th>Monnaie</th>${BUDGETS.map(b => `<th>Pour ${b} €</th>`).join("")}</tr></thead>
         <tbody>${budgetRows}</tbody></table>
     </div>
